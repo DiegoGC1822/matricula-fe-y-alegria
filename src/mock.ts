@@ -67,7 +67,7 @@ function family(year: Year, padron: string, parent: Guardian, members: SeedStude
           sectionId: sectionId(level, grade), kind, date, charges,
           payments: (paid === 'completo' ? charges : paid === 'parcial' ? charges.slice(0, 1) : []).map((charge) => ({
             id: [id, profile.id, charge.conceptId].join('-'), conceptId: charge.conceptId,
-            date, amount: paid === 'parcial' ? 1000 : charge.amount,
+            date, amount: charge.amount,
           })),
         } : null,
       };

@@ -24,7 +24,7 @@ interface SchoolStore {
   restoreMock: () => void;
   saveFamily: (year: Year, draft: FamilyFormData, familyId?: string) => Result;
   enroll: (year: Year, familyId: string, studentId: string, sectionId: string) => Result;
-  pay: (year: Year, familyId: string, studentId: string, conceptId: string, amount: number) => Result;
+  pay: (year: Year, familyId: string, studentId: string, conceptId: string) => Result;
   payRaffle: (year: Year, familyId: string, amount: number) => Result;
   addYear: (year: Year) => Result;
   saveSection: (year: Year, section: Section) => Result;
@@ -82,6 +82,7 @@ export const useSchoolStore = create<SchoolStore>()(persist((set, get) => {
         family.id !== familyId && padronKey(family.padron) === padronKey(padron));
       if (conflicting) return { ok: false, message: 'El padrón ' + padron + ' ya está registrado en ' + year + '.', familyId: conflicting.id };
       if (!guardian.name || !validDni(guardian.dni)) return fail('Ingresa el nombre y el DNI de ocho dígitos del apoderado.');
+      if (guardian.phone && !/^\d{1,9}$/.test(guardian.phone)) return fail('El teléfono solo debe contener números y hasta 9 dígitos.');
       const profiles = draft.students.map(({ id, name, dni }) => ({ id, name: name.trim(), dni: dni.trim() }));
       if (!profiles.length || profiles.some(({ name, dni }) => !name || !validDni(dni))) {
         return fail('Agrega al menos un alumno y completa su nombre y DNI de ocho dígitos.');
@@ -129,22 +130,30 @@ export const useSchoolStore = create<SchoolStore>()(persist((set, get) => {
       });
       return success;
     },
-    pay(year, familyId, studentId, conceptId, amount) {
+    pay(year, familyId, studentId, conceptId) {
       const record = get().data[year];
       const family = record?.families.find(({ id }) => id === familyId);
       const enrollment = family?.students.find(({ id }) => id === studentId)?.enrollment;
       if (!record || !family || !enrollment) return fail('Confirma la matrícula del alumno antes de registrar pagos.');
-      if (!enrollment.charges.some((charge) => charge.conceptId === conceptId)) return fail('Selecciona un concepto de pago válido.');
-      if (!validCents(amount) || amount > remaining(enrollment, conceptId)) return fail('Ingresa un importe mayor que cero y dentro del saldo del concepto.');
+      const pending = conceptId === 'all'
+        ? enrollment.charges.filter((charge) => remaining(enrollment, charge.conceptId) > 0)
+        : enrollment.charges.filter((charge) => charge.conceptId === conceptId);
+      if (!pending.length) {
+        return fail(conceptId === 'all' ? 'Todos los conceptos ya están pagados.' : 'Selecciona un concepto de pago válido.');
+      }
+      const toPay = pending
+        .map((charge) => ({ conceptId: charge.conceptId, amount: remaining(enrollment, charge.conceptId) }))
+        .filter(({ amount }) => validCents(amount));
+      if (!toPay.length) return fail('El concepto seleccionado ya fue pagado.');
       const date = now();
-      const id = newId();
+      const created = toPay.map(({ conceptId: targetId, amount }) => ({ id: newId(), date, conceptId: targetId, amount }));
       changeFamily(record, {
         ...family, updatedAt: date,
         students: family.students.map((student) => student.id === studentId ? {
-          ...student, enrollment: { ...enrollment, payments: [...enrollment.payments, { id, date, conceptId, amount }] },
+          ...student, enrollment: { ...enrollment, payments: [...enrollment.payments, ...created] },
         } : student),
       });
-      return { ok: true, id };
+      return { ok: true, id: created[0].id, ids: created.map((item) => item.id) };
     },
     payRaffle(year, familyId, amount) {
       const record = get().data[year];

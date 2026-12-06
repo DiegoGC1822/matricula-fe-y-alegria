@@ -109,7 +109,8 @@
   .login-card { @apply w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-sm sm:p-8; }
   .login-card h2 { @apply text-2xl font-bold; }
   .login-card > p { @apply mt-2 mb-6 text-muted; }
-  .login-card form button { @apply w-full; }
+  .login-card form button[type="submit"] { @apply w-full; }
+  .password-toggle { @apply absolute right-1.5 inline-flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-stone-100 hover:text-ink; }
   .demo-box { @apply mt-5 rounded-lg bg-stone-50 border border-stone-200 p-3 text-sm text-muted; }
   .demo-box strong { @apply mb-1 block text-ink; }
 }

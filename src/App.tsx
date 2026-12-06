@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
-  BarChart3, BookOpen, CalendarDays, ChevronDown, ClipboardList, GraduationCap, Home,
+  BarChart3, BookOpen, CalendarDays, ChevronDown, ClipboardList, Eye, EyeOff, GraduationCap, Home,
   LogOut, Settings, Ticket, type LucideIcon,
 } from 'lucide-react';
 import colegioImg from './assets/colegio.jpg';
@@ -30,6 +30,7 @@ function Brand() {
 function Login() {
   const signIn = useSchoolStore((state) => state.signIn);
   const [error, setError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -54,7 +55,26 @@ function Login() {
       <div className="login-card"><h2 id="login-title">Acceso al sistema</h2><p>Ingresa tus datos para continuar.</p>
         <form className="stack" onSubmit={submit} onChange={() => setError('')}>
           <Field label="Usuario"><input name="username" autoComplete="username" required autoFocus /></Field>
-          <Field label="Contraseña"><input name="password" type="password" autoComplete="current-password" required /></Field>
+          <Field label="Contraseña">
+            <div className="relative flex items-center">
+              <input
+                className="w-full pr-10"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((visible) => !visible)}
+              >
+                {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+              </button>
+            </div>
+          </Field>
           {error && <Notice error>{error}</Notice>}
           <button className="primary" type="submit">Iniciar sesión</button>
         </form>

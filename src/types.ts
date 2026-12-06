@@ -80,4 +80,4 @@ export interface FamilyFormData {
   students: StudentProfile[];
 }
 
-export type Result = { ok: true; id?: string } | { ok: false; message: string; familyId?: string };
+export type Result = { ok: true; id?: string; ids?: string[] } | { ok: false; message: string; familyId?: string };

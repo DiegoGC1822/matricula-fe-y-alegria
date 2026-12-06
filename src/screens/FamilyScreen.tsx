@@ -76,14 +76,19 @@ function FamilyForm({
                 inputMode={
                   key === "dni" || key === "phone" ? "numeric" : undefined
                 }
-                maxLength={key === "dni" ? 8 : undefined}
+                maxLength={key === "dni" ? 8 : key === "phone" ? 9 : undefined}
+                pattern={key === "phone" ? "\\d{1,9}" : undefined}
                 value={draft.guardian[key]}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const value =
+                    key === "phone"
+                      ? e.target.value.replace(/\D/g, "").slice(0, 9)
+                      : e.target.value;
                   setDraft({
                     ...draft,
-                    guardian: { ...draft.guardian, [key]: e.target.value },
-                  })
-                }
+                    guardian: { ...draft.guardian, [key]: value },
+                  });
+                }}
               />
             </Field>
           ))}
@@ -234,9 +239,7 @@ function RecoverFamily({
               value={selectedYear}
               onChange={(e) =>
                 setSelectedYear(
-                  e.target.value === "todos"
-                    ? "todos"
-                    : Number(e.target.value),
+                  e.target.value === "todos" ? "todos" : Number(e.target.value),
                 )
               }
             >
@@ -319,7 +322,7 @@ function StudentCard({
   student: FamilyStudent;
   year: SchoolYear;
   family: Family;
-  onPay: (id: string) => void;
+  onPay: (ids: string[]) => void;
 }) {
   const enroll = useSchoolStore((state) => state.enroll);
   const pay = useSchoolStore((state) => state.pay);
@@ -331,6 +334,14 @@ function StudentCard({
     enrollment?.charges.filter(
       (charge) => remaining(enrollment, charge.conceptId) > 0,
     ) ?? [];
+  const pendingTotal = enrollment ? remaining(enrollment) : 0;
+  const selectedCharge = charges.find((charge) => charge.conceptId === concept);
+  const selectedAmount =
+    concept === "all"
+      ? pendingTotal
+      : selectedCharge && enrollment
+        ? remaining(enrollment, selectedCharge.conceptId)
+        : 0;
   return (
     <article className="mb-3 rounded-lg border border-line p-4 last:mb-0">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
@@ -348,71 +359,70 @@ function StudentCard({
             {section.level} · {section.grade} · sección {section.name}{" "}
             <span className="text-sm text-muted">({enrollment.kind})</span>
           </p>
-          <p className="font-semibold">
-            Saldo pendiente: {money(remaining(enrollment))}
-          </p>
           {enrollment.charges.length > 0 && (
-            <DataTable headers={["Concepto", "Importe", "Pagado", "Saldo"]}>
-              {enrollment.charges.map((charge) => {
-                const balance = remaining(enrollment, charge.conceptId);
-                return (
-                  <tr key={charge.conceptId}>
-                    <td>{charge.name}</td>
-                    <td>{money(charge.amount)}</td>
-                    <td>{money(charge.amount - balance)}</td>
-                    <td>{money(balance)}</td>
-                  </tr>
-                );
-              })}
-            </DataTable>
+            <>
+              <p className="text-sm font-semibold">
+                {charges.length > 0
+                  ? `Pendiente por pagar: ${money(pendingTotal)} (${charges.length} ${charges.length === 1 ? "concepto" : "conceptos"})`
+                  : "Todos los conceptos están pagados."}
+              </p>
+              <DataTable headers={["Pagos a realizar", "Importe", "Estado"]}>
+                {enrollment.charges.map((charge) => {
+                  const paid = remaining(enrollment, charge.conceptId) <= 0;
+                  return (
+                    <tr key={charge.conceptId}>
+                      <td>{charge.name}</td>
+                      <td>{money(charge.amount)}</td>
+                      <td>
+                        <Badge tone={paid ? "good" : "warn"}>
+                          {paid ? "Pagado" : "No pagado"}
+                        </Badge>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </DataTable>
+            </>
           )}
           {!!charges.length && (
             <form
               className="toolbar mt-2 mb-0"
               onSubmit={(event) => {
                 event.preventDefault();
-                const form = event.currentTarget;
-                const values = new FormData(form);
-                const response = pay(
-                  year.year,
-                  family.id,
-                  student.id,
-                  concept,
-                  Math.round(Number(values.get("amount")) * 100),
-                );
+                const response = pay(year.year, family.id, student.id, concept);
                 setResult(response);
-                if (response.ok && response.id) {
-                  onPay(response.id);
-                  form.reset();
+                if (response.ok) {
+                  const paidIds =
+                    response.ids ?? (response.id ? [response.id] : []);
+                  if (paidIds.length) onPay(paidIds);
                   setConcept("");
                 }
               }}
             >
-              <Field label="Concepto">
+              <Field label="Concepto a pagar">
                 <select
                   required
                   value={concept}
                   onChange={(e) => setConcept(e.target.value)}
                 >
                   <option value="">Seleccionar concepto</option>
+                  {charges.length > 1 && (
+                    <option value="all">
+                      Todos los conceptos pendientes ({money(pendingTotal)})
+                    </option>
+                  )}
                   {charges.map((charge) => (
                     <option key={charge.conceptId} value={charge.conceptId}>
-                      {charge.name}
+                      {charge.name} (
+                      {money(remaining(enrollment, charge.conceptId))})
                     </option>
                   ))}
                 </select>
               </Field>
-              <Field label="Importe recibido (S/)">
-                <input
-                  name="amount"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  required
-                />
-              </Field>
-              <button className="primary" type="submit">
-                Registrar pago
+              <button className="primary" type="submit" disabled={!concept}>
+                {selectedAmount > 0
+                  ? `Registrar pago (${money(selectedAmount)})`
+                  : "Registrar pago"}
               </button>
             </form>
           )}
@@ -462,8 +472,11 @@ function StudentCard({
 }
 
 function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
+  const payRaffle = useSchoolStore((state) => state.payRaffle);
   const [editing, setEditing] = useState(false);
   const [visitPayments, setVisitPayments] = useState<string[]>([]);
+  const [rafflePaidInVisit, setRafflePaidInVisit] = useState(false);
+  const [raffleResult, setRaffleResult] = useState<Result | null>(null);
   if (editing)
     return (
       <>
@@ -479,19 +492,33 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
         />
       </>
     );
-  const receipts = family.students.flatMap(
-    (student) =>
-      student.enrollment?.payments
-        .filter(({ id }) => visitPayments.includes(id))
-        .map((payment) => ({
-          ...payment,
-          student: student.name,
-          label:
-            student.enrollment?.charges.find(
-              (charge) => charge.conceptId === payment.conceptId,
-            )?.name ?? payment.conceptId,
-        })) ?? [],
-  );
+  const receipts = [
+    ...family.students.flatMap(
+      (student) =>
+        student.enrollment?.payments
+          .filter(({ id }) => visitPayments.includes(id))
+          .map((payment) => ({
+            ...payment,
+            student: student.name,
+            label:
+              student.enrollment?.charges.find(
+                (charge) => charge.conceptId === payment.conceptId,
+              )?.name ?? payment.conceptId,
+          })) ?? [],
+    ),
+    ...(rafflePaidInVisit && family.raffle
+      ? [
+          {
+            id: "raffle-" + family.id,
+            conceptId: "raffle",
+            amount: family.raffle.amount,
+            date: family.raffle.date,
+            student: "Familiar",
+            label: "Rifa familiar",
+          },
+        ]
+      : []),
+  ];
   return (
     <>
       <Page
@@ -525,25 +552,53 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
             student={student}
             year={year}
             family={family}
-            onPay={(id) => setVisitPayments((current) => [...current, id])}
+            onPay={(ids) => setVisitPayments((current) => [...current, ...ids])}
           />
         ))}
       </Panel>
       <Panel title="Rifa familiar">
-        <div className="flex flex-wrap items-center gap-3">
-          <Badge tone={family.raffle ? "good" : "warn"}>
-            {family.raffle ? "Pagado" : "Pendiente"}
-          </Badge>
-          {family.raffle ? (
-            <span className="text-sm text-muted">
-              {money(family.raffle.amount)} · {dateLabel(family.raffle.date)}
-            </span>
-          ) : (
-            <a className="text-link text-sm" href={href("rifa")}>
-              Ir al módulo de rifa familiar
-            </a>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Badge tone={family.raffle ? "good" : "warn"}>
+              {family.raffle ? "Pagado" : "Pendiente"}
+            </Badge>
+            {family.raffle ? (
+              <span className="text-sm text-muted">
+                {money(family.raffle.amount)} · {dateLabel(family.raffle.date)}
+              </span>
+            ) : (
+              <span className="text-sm text-muted">
+                Importe: {money(year.raffleAmount)}
+              </span>
+            )}
+          </div>
+          {!family.raffle && (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                const response = payRaffle(
+                  year.year,
+                  family.id,
+                  year.raffleAmount,
+                );
+                setRaffleResult(response);
+                if (response.ok) setRafflePaidInVisit(true);
+              }}
+            >
+              Registrar pago rifa
+            </button>
           )}
         </div>
+        {raffleResult && (
+          <div className="mt-3">
+            <Notice error={!raffleResult.ok}>
+              {raffleResult.ok
+                ? "Pago de rifa guardado."
+                : raffleResult.message}
+            </Notice>
+          </div>
+        )}
       </Panel>
       {!!receipts.length && (
         <section className="panel receipt-print">
@@ -581,7 +636,7 @@ export function FamilyScreen({
   const [recovering, setRecovering] = useState(false);
   const [draft, setDraft] = useState<FamilyFormData | null>(null);
   const family = year.families.find(({ id }) => id === familyId);
-  if (family) return <FamilyDetail year={year} family={family} />;
+  if (family) return <FamilyDetail key={family.id} year={year} family={family} />;
   const results = year.families.filter((item) => matchesFamily(item, search));
 
   return (
