@@ -1,13 +1,13 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   BarChart3, BookOpen, CalendarDays, ChevronDown, ClipboardList, Eye, EyeOff, GraduationCap, Home,
   LogOut, Settings, Ticket, type LucideIcon,
 } from 'lucide-react';
 import colegioImg from './assets/colegio.jpg';
 import logoImg from './assets/LOGO.jpeg';
-import { DEMO } from './mock';
-import { href, navigate, routes, useRoute, type Screen } from './navigation';
+import { canAccessScreen, href, navigate, routes, useRoute, type Screen } from './navigation';
 import { useSchoolStore } from './store';
+import { roleLabels, type Account } from './types';
 import { Field, Notice } from './ui';
 import { FamilyScreen } from './screens/FamilyScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -31,10 +31,14 @@ function Login() {
   const signIn = useSchoolStore((state) => state.signIn);
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [pending, setPending] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const fields = new FormData(event.currentTarget);
-    const result = signIn(String(fields.get('username')), String(fields.get('password')));
+    setPending(true);
+    const result = await signIn(String(fields.get('username')), String(fields.get('password')));
+    setPending(false);
     if (result.ok) navigate('inicio');
     else setError(result.message);
   }
@@ -44,11 +48,7 @@ function Login() {
       <div className="login-brand-overlay" aria-hidden="true" />
       <div className="login-brand-content">
         <Brand />
-        <div>
-          <p className="eyebrow">Gestión escolar</p>
-          <h1>Matrícula escolar</h1>
-          <p>Gestiona fichas familiares, vacantes y matrículas por año escolar.</p>
-        </div>
+        <h1>Matrícula escolar</h1>
       </div>
     </div>
     <section className="login-content" aria-labelledby="login-title">
@@ -76,17 +76,17 @@ function Login() {
             </div>
           </Field>
           {error && <Notice error>{error}</Notice>}
-          <button className="primary" type="submit">Iniciar sesión</button>
+          <button className="primary" type="submit" disabled={pending}>Iniciar sesión</button>
         </form>
-        <div className="demo-box"><strong>Credenciales de demostración</strong><div>Usuario <code>{DEMO.user}</code></div>
-          <div>Contraseña <code>{DEMO.password}</code></div></div>
       </div>
     </section>
   </main>;
 }
 
-function Shell({ screen, children }: { screen: Screen; children: ReactNode }) {
+function Shell({ screen, account, children }: { screen: Screen; account: Account; children: ReactNode }) {
   const { activeYear, data, selectYear, signOut } = useSchoolStore();
+  const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState('');
   const title = routes.find(([id]) => id === screen)?.[1];
   return <div className="shell">
     <a className="skip-link" href="#contenido" onClick={(event) => {
@@ -95,13 +95,19 @@ function Shell({ screen, children }: { screen: Screen; children: ReactNode }) {
     }}>Ir al contenido</a>
     <aside className="sidebar">
       <Brand />
-      <nav aria-label="Menú principal">{routes.map(([id, label]) => {
+      <nav aria-label="Menú principal">{routes.filter(([id]) => canAccessScreen(id, account.role)).map(([id, label]) => {
         const Icon = icons[id];
         return <a key={id} href={href(id)} aria-current={id === screen ? 'page' : undefined}>
           <Icon size={18} aria-hidden="true" /><span>{label}</span>
         </a>;
       })}</nav>
-      <button type="button" className="logout" onClick={() => { signOut(); navigate('inicio'); }}>
+      <button type="button" className="logout" disabled={signingOut} onClick={async () => {
+        setSigningOut(true);
+        const result = await signOut();
+        setSigningOut(false);
+        if (result.ok) navigate('inicio');
+        else setError(result.message);
+      }}>
         <LogOut size={18} aria-hidden="true" /> Cerrar sesión
       </button>
     </aside>
@@ -118,20 +124,30 @@ function Shell({ screen, children }: { screen: Screen; children: ReactNode }) {
               <option key={year} value={year}>{year}</option>)}</select>
             <ChevronDown size={15} className="year-chevron" aria-hidden="true" />
           </label>
-          <div className="user-pill"><span className="avatar" aria-hidden="true">MC</span>
-            <div><strong>{DEMO.name}</strong><small>Directivo</small></div>
+          <div className="user-pill"><span className="avatar" aria-hidden="true">{account.username.slice(0, 2).toUpperCase()}</span>
+            <div className="min-w-0 max-w-44"><strong className="block truncate">{account.username}</strong><small>{roleLabels[account.role]}</small></div>
           </div>
         </div>
       </header>
-      <main id="contenido" className="content" tabIndex={-1}>{children}</main>
+      <main id="contenido" className="content" tabIndex={-1}>
+        {error && <div className="mb-4"><Notice error>{error}</Notice></div>}{children}
+      </main>
     </div>
   </div>;
 }
 
 export default function App() {
-  const { signedIn, activeYear, data } = useSchoolStore();
-  const { screen, id } = useRoute();
-  if (!signedIn) return <Login />;
+  const { account, activeYear, data, loading, refresh } = useSchoolStore();
+  const { screen: requested, id } = useRoute();
+  useEffect(() => {
+    void refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [refresh]);
+  if (loading) return <main className="grid min-h-screen place-items-center"><p role="status">Cargando matrícula…</p></main>;
+  if (!account) return <Login />;
+  const allowed = canAccessScreen(requested, account.role);
+  const screen = allowed ? requested : 'inicio';
   const year = data[activeYear];
   let content: ReactNode;
   switch (screen) {
@@ -143,5 +159,8 @@ export default function App() {
     case 'reportes': content = <ReportsScreen year={year} />; break;
     case 'configuracion': content = <SettingsScreen year={year} />; break;
   }
-  return <Shell screen={screen}><div key={[activeYear, screen, id].join(':')}>{content}</div></Shell>;
+  return <Shell screen={screen} account={account}>
+    {!allowed && <div className="mb-4"><Notice error>Configuración está disponible para administradores.</Notice></div>}
+    <div key={[activeYear, screen, id].join(':')}>{content}</div>
+  </Shell>;
 }

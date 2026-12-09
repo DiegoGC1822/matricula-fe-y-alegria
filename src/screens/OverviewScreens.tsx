@@ -1,19 +1,15 @@
 import { useState } from 'react';
 import { BookOpen, ClipboardList, Download, GraduationCap, Ticket, Wallet } from 'lucide-react';
-import { dateLabel, matchesFamily, money, normalize, occupancy, remaining } from '../domain';
-import { downloadEnrollments } from '../export';
+import { dateLabel, familyMembers, matchesFamily, money, normalize, occupancy, remaining } from '../domain';
+import { downloadReport, enrollmentReport, type ReportMode } from '../export';
 import { levels } from '../mock';
 import { href } from '../navigation';
 import { useSchoolStore } from '../store';
 import type { SchoolData, SchoolYear } from '../types';
 import { Badge, DataTable, Field, Notice, Page, Panel } from '../ui';
 
-const members = (year: SchoolYear) => year.families.flatMap((family) => family.students.map((student) => ({
-  family, student, section: year.sections.find(({ id }) => id === student.enrollment?.sectionId),
-})));
-
 export function HomeScreen({ year }: { year: SchoolYear }) {
-  const students = members(year);
+  const students = familyMembers(year);
   const openBalances = students.filter(({ student }) => student.enrollment && remaining(student.enrollment) > 0);
   const recent = [...year.families].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4);
   const metrics = [
@@ -78,14 +74,14 @@ export function StudentsScreen({ year, data }: { year: SchoolYear; data: SchoolD
   const [grade, setGrade] = useState('');
   const [status, setStatus] = useState('');
   const [selected, setSelected] = useState('');
-  const entries = members(year);
+  const entries = familyMembers(year);
   const detail = entries.find(({ student }) => student.id === selected);
   const visible = entries.filter(({ student, section }) =>
     normalize(student.name + ' ' + student.dni).includes(normalize(query)) &&
     (!level || level === section?.level) && (!grade || grade === section?.grade) &&
     (!status || Boolean(student.enrollment) === (status === 'yes')));
   const history = detail ? Object.values(data).filter((item) => item.year !== year.year).sort((a, b) => b.year - a.year)
-    .flatMap((item) => members(item).filter(({ student }) => student.dni === detail.student.dni && student.enrollment)
+    .flatMap((item) => familyMembers(item).filter(({ student }) => student.dni === detail.student.dni && student.enrollment)
       .map((entry) => ({ ...entry, year: item.year }))) : [];
   return <>
     <Page title="Alumnos y matrículas" description={'Consulta los alumnos y sus matrículas de ' + year.year + '.'} />
@@ -93,8 +89,12 @@ export function StudentsScreen({ year, data }: { year: SchoolYear; data: SchoolD
       <div className="stack"><p>DNI {detail.student.dni} · Apoderado: {detail.family.guardian.name}</p>
         <p>{detail.section ? detail.section.level + ' · ' + detail.section.grade + ' · sección ' + detail.section.name : 'Sin matrícula este año'}</p>
         <h3>Historial escolar</h3>
-        {history.length > 0 ? <ul>{history.map((record) =>
-          <li key={record.year}>{record.year} · {record.section?.level} · {record.section?.grade} · sección {record.section?.name}</li>)}</ul>
+        {history.length > 0 ? <DataTable headers={['Año escolar', 'Nivel', 'Grado', 'Sección']}>
+          {history.map((record) => <tr key={record.year}>
+            <td>{record.year}</td><td>{record.section?.level ?? '—'}</td>
+            <td>{record.section?.grade ?? '—'}</td><td>{record.section?.name ?? '—'}</td>
+          </tr>)}
+        </DataTable>
           : <p className="text-muted">No hay matrículas en otros años disponibles.</p>}
         <div className="flex flex-wrap gap-2"><a className="primary" href={href('registro-familiar', detail.family.id)}>Continuar trámite</a>
           <button className="secondary" onClick={() => setSelected('')}>Volver a la lista</button></div>
@@ -121,12 +121,13 @@ export function StudentsScreen({ year, data }: { year: SchoolYear; data: SchoolD
 }
 
 export function VacanciesScreen({ year }: { year: SchoolYear }) {
+  const isAdmin = useSchoolStore((state) => state.account?.role === 'admin');
   const [level, setLevel] = useState('');
   const [grade, setGrade] = useState('');
   const sections = year.sections.filter((item) => (!level || item.level === level) && (!grade || item.grade === grade));
   return <>
     <Page title="Vacantes" description={'Ocupación por sección en ' + year.year + '.'}
-      actions={<a className="secondary" href={href('configuracion')}>Configurar capacidades</a>} />
+      actions={isAdmin && <a className="secondary" href={href('configuracion')}>Configurar capacidades</a>} />
     <div className="toolbar"><LevelFilter level={level} onChange={(value) => { setLevel(value); setGrade(''); }} />
       <GradeFilter year={year} level={level} grade={grade} onChange={setGrade} /></div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -165,8 +166,8 @@ export function RaffleScreen({ year }: { year: SchoolYear }) {
     {family && !family.raffle && <Panel title="Confirmar pago de rifa">
       <p className="mb-3">{family.guardian.name} · Padrón {family.padron} · {year.year} · {money(year.raffleAmount)}</p>
       <div className="flex flex-wrap gap-2">
-        <button className="primary" onClick={() => {
-          const result = pay(year.year, family.id, year.raffleAmount);
+        <button className="primary" onClick={async () => {
+          const result = await pay(year.year, family.id, year.raffleAmount);
           setMessage(result.ok ? { value: 'Pago de rifa guardado.', error: false } : { value: result.message, error: true });
           setSelected('');
         }}>Confirmar pago</button><button className="secondary" onClick={() => setSelected('')}>Cancelar</button>
@@ -182,26 +183,32 @@ export function RaffleScreen({ year }: { year: SchoolYear }) {
 }
 
 export function ReportsScreen({ year }: { year: SchoolYear }) {
+  const [mode, setMode] = useState<ReportMode>('students');
   const [level, setLevel] = useState('');
   const [grade, setGrade] = useState('');
   const [sectionId, setSectionId] = useState('');
   const options = year.sections.filter((section) => (!level || section.level === level) && (!grade || section.grade === grade));
-  const rows = members(year).flatMap(({ student, section }) =>
-    student.enrollment && section && options.includes(section) && (!sectionId || sectionId === section.id)
-      ? [[student.name, student.dni, section.level, section.grade, section.name, student.enrollment.kind]] : []);
+  const report = enrollmentReport(year, sectionId ? options.filter(({ id }) => id === sectionId) : options, mode);
+  const { headers, rows, familyCount } = report;
+  const studentCount = `${rows.length} ${rows.length === 1 ? 'matrícula' : 'matrículas'}`;
+  const summary = mode === 'families' ? `${familyCount} ${familyCount === 1 ? 'familia' : 'familias'}, ${studentCount}` : studentCount;
   return <>
     <Page title="Reportes" description={'Lista de matrículas del año ' + year.year + '.'}
-      actions={<button className="primary" disabled={!rows.length} onClick={() => downloadEnrollments(year.year, rows)}>
+      actions={<button className="primary" disabled={!rows.length} onClick={() => downloadReport(report)}>
         <Download size={16} /> Descargar Excel</button>} />
-    <div className="toolbar"><LevelFilter level={level} onChange={(value) => { setLevel(value); setGrade(''); setSectionId(''); }} />
+    <div className="toolbar">
+      <Field label="Tipo de reporte"><select value={mode} onChange={(e) => setMode(e.target.value as ReportMode)}>
+        <option value="students">Por alumnos</option><option value="families">Por familias</option>
+      </select></Field>
+      <LevelFilter level={level} onChange={(value) => { setLevel(value); setGrade(''); setSectionId(''); }} />
       <GradeFilter year={year} level={level} grade={grade} onChange={(value) => { setGrade(value); setSectionId(''); }} />
       <Field label="Sección"><select value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
         <option value="">Todas las secciones</option>{options.map((item) => <option key={item.id} value={item.id}>{item.level} · {item.grade} · {item.name}</option>)}
       </select></Field>
     </div>
-    <Panel title={'Vista previa · ' + rows.length + ' matrículas'}>
-      {rows.length ? <DataTable headers={['Alumno', 'DNI', 'Nivel', 'Grado', 'Sección', 'Modalidad']}>
-        {rows.map((row) => <tr key={row[1]}>{row.map((value, index) => <td key={index}>{value}</td>)}</tr>)}
+    <Panel title={'Vista previa · ' + summary}>
+      {rows.length ? <DataTable headers={headers}>
+        {rows.map(({ id, values }) => <tr key={id}>{values.map((value, index) => <td key={headers[index]}>{value}</td>)}</tr>)}
       </DataTable> : <p className="text-muted">No hay matrículas para los filtros seleccionados.</p>}
     </Panel>
   </>;

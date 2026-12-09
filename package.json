@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && vite build",
-    "preview": "vite preview"
+    "build": "npm run typecheck && vite build && vite build --ssr server/api.ts --outDir dist/server",
+    "preview": "vite preview",
+    "start": "node server/start.mjs"
   },
   "dependencies": {
     "fflate": "^0.8.2",

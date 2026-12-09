@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import type { Role } from "./types";
 
 export const routes = [
   ["inicio", "Inicio"],
-  ["registro-familiar", "Matricula familiar"],
+  ["registro-familiar", "Matrícula familiar"],
   ["alumnos", "Alumnos y matrículas"],
   ["vacantes", "Vacantes"],
   ["rifa", "Rifa familiar"],
@@ -11,6 +12,8 @@ export const routes = [
 ] as const;
 
 export type Screen = (typeof routes)[number][0];
+
+export const canAccessScreen = (screen: Screen, role: Role) => screen !== "configuracion" || role === "admin";
 
 export const href = (screen: Screen, id?: string) =>
   "#/" + screen + (id ? "/" + encodeURIComponent(id) : "");

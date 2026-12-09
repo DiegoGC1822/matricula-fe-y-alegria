@@ -1,6 +1,5 @@
 import type { Family, FeeConcept, Guardian, Level, SchoolData, Section, StudentProfile, Year } from './types';
 
-export const DEMO = { user: 'directivo', password: 'matricula123', name: 'María Campos' } as const;
 export const levels: Level[] = ['Inicial', 'Primaria', 'Secundaria'];
 
 function sections(): Section[] {
@@ -40,6 +39,12 @@ const people = {
   qu: guardian(1, 'María Elena Quispe Rojas'), ra: guardian(2, 'Ana Lucía Ramos Salazar'),
   go: guardian(3, 'Patricia Gómez Huamán'), fl: guardian(4, 'Carmen Julia Flores'),
   pa: guardian(5, 'Carlos Alberto Paredes León'), su: guardian(6, 'Rosa Isabel Medina Torres'),
+  re: guardian(7, 'Daniela Rentería Salas'), ma: guardian(8, 'Víctor Mario Salas Mendoza'),
+  er: guardian(9, 'Elena Cárdenas Silva'), mo: guardian(10, 'José Manuel Molina Ruiz'),
+  or: guardian(11, 'Beatriz Ortega Castillo'),
+  lo: guardian(12, 'Nora Isabel Loyola Vega'), hu: guardian(13, 'Andrés Huerta Ponce'),
+  ro: guardian(14, 'Verónica Rocca Díaz'), es: guardian(15, 'Mónica Espinoza Lara'),
+  za: guardian(16, 'Ricardo Zavaleta Ruiz'), ar: guardian(17, 'Julia Arce Soto'),
 };
 const students = {
   val: student(1, 'Valentina Paredes Quispe'), mat: student(2, 'Mateo Paredes Quispe'),
@@ -47,6 +52,16 @@ const students = {
   thi: student(5, 'Thiago Gómez Huamán'), cam: student(6, 'Camila Gómez Huamán'),
   rod: student(7, 'Rodrigo Flores'), seb: student(8, 'Sebastián Paredes León'),
   sof: student(9, 'Sofía Medina Torres'),
+  ad: student(10, 'Adriana Vargas Rentería'), sa: student(11, 'Samuel Vargas Rentería'),
+  ni: student(12, 'Nicolás Salas Mora'), em: student(13, 'Emilia Salas Mora'),
+  al: student(14, 'Alonso León Cárdenas'), va: student(15, 'Vania León Cárdenas'),
+  ga: student(16, 'Gabriel Molina Reyes'), jo: student(17, 'Josefina Molina Reyes'),
+  li: student(18, 'Lidia Rivas Ortega'), da: student(19, 'Daniel Rivas Ortega'),
+  re: student(20, 'Renata Cueva Loyola'), lu: student(21, 'Luis Cueva Loyola'),
+  fa: student(22, 'Fabiana Huerta Ríos'), to: student(23, 'Tomás Mejía Rocca'),
+  in: student(24, 'Inés Paz Espinoza'), ma: student(25, 'Marco Paz Espinoza'),
+  br: student(26, 'Bruno Zavaleta León'), ca: student(27, 'Carla Rojas Arce'),
+  mi: student(28, 'Micaela Rojas Arce'),
 };
 
 type SeedStudent = [StudentProfile, Level, string, ('Matrícula' | 'Ratificación' | null)?, ('parcial' | 'completo')?];
@@ -75,22 +90,40 @@ function family(year: Year, padron: string, parent: Guardian, members: SeedStude
   };
 }
 
+export function createRatificationFamilies() {
+  return {
+    2025: [
+      family(2025, '0101', people.lo, [[students.re, 'Primaria', '1.º'], [students.lu, 'Primaria', '3.º']], 20),
+      family(2025, '0102', people.hu, [[students.fa, 'Inicial', '5 años']], 22),
+      family(2025, '0103', people.ro, [[students.to, 'Secundaria', '1.º']], 24),
+    ],
+    2026: [
+      family(2026, '0111', people.es, [[students.in, 'Inicial', '4 años'], [students.ma, 'Primaria', '2.º']], 20),
+      family(2026, '0112', people.za, [[students.br, 'Secundaria', '2.º']], 22),
+      family(2026, '0113', people.ar, [[students.ca, 'Primaria', '1.º'], [students.mi, 'Primaria', '4.º']], 24),
+    ],
+  };
+}
+
 export function createMockData(): SchoolData {
+  const ratificationFamilies = createRatificationFamilies();
   const records = [
     { year: 2025, families: [
-      family(2025, '0018', people.qu, [[students.val, 'Primaria', '2.º', 'Matrícula', 'completo'], [students.mat, 'Primaria', '4.º']], 12, true),
+      family(2025, '0018', people.re, [[students.ad, 'Primaria', '2.º', 'Matrícula', 'completo'], [students.sa, 'Primaria', '4.º']], 12, true),
       family(2025, '0036', people.fl, [[students.rod, 'Primaria', '3.º', 'Matrícula', 'parcial']], 14, true),
-      family(2025, '0051', people.ra, [[students.luc, 'Inicial', '3 años'], [students.die, 'Primaria', '1.º']], 17),
+      family(2025, '0051', people.ma, [[students.ni, 'Inicial', '3 años'], [students.em, 'Primaria', '1.º']], 17),
+      ...ratificationFamilies[2025],
     ] },
     { year: 2026, families: [
-      family(2026, '0009', people.qu, [[students.val, 'Primaria', '3.º', 'Ratificación', 'completo'], [students.mat, 'Primaria', '5.º', 'Ratificación']], 13),
-      family(2026, '0021', people.ra, [[students.luc, 'Inicial', '4 años', 'Ratificación'], [students.die, 'Primaria', '2.º', 'Ratificación']], 16, true),
-      family(2026, '0035', people.go, [[students.thi, 'Inicial', '5 años'], [students.cam, 'Primaria', '4.º']], 21),
+      family(2026, '0009', people.qu, [[students.val, 'Primaria', '3.º', 'Matrícula', 'completo'], [students.mat, 'Primaria', '5.º']], 13),
+      family(2026, '0021', people.er, [[students.al, 'Inicial', '4 años'], [students.va, 'Primaria', '2.º']], 16, true),
+      family(2026, '0035', people.mo, [[students.ga, 'Inicial', '5 años'], [students.jo, 'Primaria', '4.º']], 21),
+      ...ratificationFamilies[2026],
     ] },
     { year: 2027, families: [
-      family(2027, '0007', people.qu, [[students.val, 'Primaria', '4.º', 'Ratificación', 'parcial'], [students.mat, 'Primaria', '6.º', null]], 18, true),
-      family(2027, '0012', people.ra, [[students.luc, 'Inicial', '5 años', 'Ratificación', 'parcial'], [students.die, 'Primaria', '3.º', null]], 20),
-      family(2027, '0028', people.go, [[students.thi, 'Primaria', '1.º', 'Ratificación', 'completo'], [students.cam, 'Primaria', '5.º', 'Ratificación', 'completo']], 22, true),
+      family(2027, '0007', people.or, [[students.li, 'Primaria', '4.º', 'Matrícula', 'parcial'], [students.da, 'Primaria', '6.º', null]], 18, true),
+      family(2027, '0012', people.ra, [[students.luc, 'Inicial', '5 años', 'Matrícula', 'parcial'], [students.die, 'Primaria', '3.º', null]], 20),
+      family(2027, '0028', people.go, [[students.thi, 'Primaria', '1.º', 'Matrícula', 'completo'], [students.cam, 'Primaria', '5.º', 'Matrícula', 'completo']], 22, true),
       family(2027, '0034', people.pa, [[students.seb, 'Secundaria', '1.º']], 23),
       family(2027, '0040', people.su, [[students.sof, 'Inicial', '4 años', null]], 25),
     ] },

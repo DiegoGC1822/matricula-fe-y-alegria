@@ -6,6 +6,8 @@ import {
   money,
   occupancy,
   personalData,
+  recoveredFamily,
+  recoveryConflict,
   remaining,
 } from "../domain";
 import { href, navigate } from "../navigation";
@@ -17,7 +19,7 @@ import type {
   Result,
   SchoolYear,
 } from "../types";
-import { Badge, DataTable, Field, Notice, Page, Panel } from "../ui";
+import { Badge, ConfirmAction, DataTable, Field, Notice, Page, Panel, type Confirmation } from "../ui";
 
 const blankStudent = () => ({ id: crypto.randomUUID(), name: "", dni: "" });
 const blankFamily = (): FamilyFormData => ({
@@ -46,9 +48,13 @@ function FamilyForm({
   const saveFamily = useSchoolStore((state) => state.saveFamily);
   const [draft, setDraft] = useState(initial);
   const [result, setResult] = useState<Result | null>(null);
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [pending, setPending] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const response = saveFamily(year, draft, familyId);
+    if (pending) return;
+    setPending(true);
+    const response = await saveFamily(year, draft, familyId);
+    setPending(false);
     setResult(response);
     if (response.ok) {
       if (familyId) cancel();
@@ -130,7 +136,7 @@ function FamilyForm({
                 }
               />
             </Field>
-            <button
+            {(!familyId || !initial.students.some(({ id }) => id === student.id)) && <button
               className="secondary"
               type="button"
               onClick={() =>
@@ -143,7 +149,7 @@ function FamilyForm({
               }
             >
               Quitar alumno {index + 1}
-            </button>
+            </button>}
           </div>
         ))}
         <button
@@ -172,7 +178,7 @@ function FamilyForm({
           </div>
         )}
         <div className="flex flex-wrap gap-2">
-          <button className="primary" type="submit">
+          <button className="primary" type="submit" disabled={pending}>
             Guardar ficha y vínculos
           </button>
           <button className="secondary" type="button" onClick={cancel}>
@@ -195,6 +201,8 @@ function RecoverFamily({
 }) {
   const data = useSchoolStore((state) => state.data);
   const [query, setQuery] = useState("");
+  const [conflict, setConflict] = useState<ReturnType<typeof recoveryConflict>>();
+  const target = data[year];
   const past = Object.values(data)
     .filter((item) => item.year < year)
     .sort((a, b) => b.year - a.year);
@@ -211,13 +219,16 @@ function RecoverFamily({
         ? [selectedYear]
         : [];
 
-  const matches = past
+  const candidates = past
     .filter((item) => targetYears.includes(item.year))
     .flatMap((item) =>
       item.families
         .filter((family) => matchesFamily(family, query, true))
-        .map((family) => ({ year: item.year, family })),
+        .map((family) => ({ origin: { year: item.year, familyId: family.id }, family })),
     );
+  const matches = candidates.filter(({ origin, family }) => !recoveredFamily(target.families, origin, family.guardian.dni));
+  const hidden = query.trim() && !matches.length && candidates[0];
+  const feedback = conflict ?? (hidden ? recoveryConflict(target, hidden.origin, hidden.family) : undefined);
 
   return (
     <Panel title="Recuperar familia">
@@ -230,18 +241,19 @@ function RecoverFamily({
           <input
             value={query}
             placeholder="Escribe para filtrar familias..."
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); setConflict(undefined); }}
           />
         </Field>
         {past.length > 0 && (
           <Field label="Año escolar de origen">
             <select
               value={selectedYear}
-              onChange={(e) =>
+              onChange={(e) => {
                 setSelectedYear(
                   e.target.value === "todos" ? "todos" : Number(e.target.value),
-                )
-              }
+                );
+                setConflict(undefined);
+              }}
             >
               {past.map((item) => (
                 <option key={item.year} value={item.year}>
@@ -258,12 +270,16 @@ function RecoverFamily({
           <button
             type="button"
             className="secondary self-end"
-            onClick={() => setQuery("")}
+            onClick={() => { setQuery(""); setConflict(undefined); }}
           >
             Limpiar búsqueda
           </button>
         )}
       </div>
+      {feedback && <div className="mb-4 stack">
+        <Notice error>{feedback.message}</Notice>
+        <a className="text-link" href={href("registro-familiar", feedback.familyId)}>Revisar ficha registrada</a>
+      </div>}
       <div className="mb-4">
         <button type="button" className="secondary" onClick={cancel}>
           Volver al listado
@@ -283,9 +299,9 @@ function RecoverFamily({
             "Acción",
           ]}
         >
-          {matches.map(({ year: source, family }) => (
-            <tr key={family.id}>
-              <td>{source}</td>
+          {matches.map(({ origin, family }) => (
+            <tr key={`${origin.year}-${family.id}`}>
+              <td>{origin.year}</td>
               <td>{family.guardian.name}</td>
               <td>{family.padron}</td>
               <td>
@@ -294,7 +310,11 @@ function RecoverFamily({
               <td>
                 <button
                   className="text-link"
-                  onClick={() => onPick(personalData(family))}
+                  onClick={() => {
+                    const duplicate = recoveryConflict(target, origin, family);
+                    setConflict(duplicate);
+                    if (!duplicate) onPick({ ...personalData(family), recoveredFrom: origin });
+                  }}
                 >
                   Usar datos
                 </button>
@@ -302,11 +322,11 @@ function RecoverFamily({
             </tr>
           ))}
         </DataTable>
-      ) : query.trim() ? (
+      ) : feedback ? null : query.trim() ? (
         <Notice>No hay familias que coincidan con la búsqueda.</Notice>
       ) : (
         <Notice>
-          No hay familias registradas en el año escolar seleccionado.
+          No hay fichas disponibles para recuperar en los años seleccionados.
         </Notice>
       )}
     </Panel>
@@ -318,14 +338,17 @@ function StudentCard({
   year,
   family,
   onPay,
+  onConfirm,
 }: {
   student: FamilyStudent;
   year: SchoolYear;
   family: Family;
   onPay: (ids: string[]) => void;
+  onConfirm: (action: Confirmation, successMessage: string) => void;
 }) {
-  const enroll = useSchoolStore((state) => state.enroll);
-  const pay = useSchoolStore((state) => state.pay);
+  const { enroll, pay, voidPayment, deleteStudent, account } = useSchoolStore();
+  const isAdmin = account?.role === "admin";
+  const [pending, setPending] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [concept, setConcept] = useState("");
   const enrollment = student.enrollment;
@@ -349,9 +372,16 @@ function StudentCard({
           <h3>{student.name}</h3>
           <p className="text-sm text-muted">DNI {student.dni}</p>
         </div>
-        <Badge tone={enrollment ? "good" : "muted"}>
-          {enrollment ? "Matriculado" : "Sin matrícula este año"}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={enrollment ? "good" : "muted"}>
+            {enrollment ? "Matriculado" : "Sin matrícula este año"}
+          </Badge>
+          {isAdmin && <button type="button" className="danger" disabled={pending} onClick={() => onConfirm({
+            title: "Eliminar alumno",
+            description: `Se eliminará a ${student.name} de la ficha de ${year.year}, junto con su matrícula y sus pagos de ese año.`,
+            run: () => deleteStudent(year.year, family.id, student.id),
+          }, "Alumno eliminado de la ficha.")}>Eliminar alumno</button>}
+        </div>
       </div>
       {section && enrollment && (
         <div className="stack">
@@ -366,18 +396,29 @@ function StudentCard({
                   ? `Pendiente por pagar: ${money(pendingTotal)} (${charges.length} ${charges.length === 1 ? "concepto" : "conceptos"})`
                   : "Todos los conceptos están pagados."}
               </p>
-              <DataTable headers={["Pagos a realizar", "Importe", "Estado"]}>
+              <DataTable headers={["Concepto", "Importe", "Estado", ...(isAdmin ? ["Acción"] : [])]}>
                 {enrollment.charges.map((charge) => {
                   const paid = remaining(enrollment, charge.conceptId) <= 0;
+                  const payments = enrollment.payments.filter((payment) => payment.conceptId === charge.conceptId);
+                  const active = payments.filter((payment) => !payment.cancellation);
+                  const lastCancellation = payments.filter((payment) => payment.cancellation).at(-1)?.cancellation;
                   return (
                     <tr key={charge.conceptId}>
                       <td>{charge.name}</td>
                       <td>{money(charge.amount)}</td>
                       <td>
                         <Badge tone={paid ? "good" : "warn"}>
-                          {paid ? "Pagado" : "No pagado"}
+                          {paid ? "Pagado" : "Pendiente"}
                         </Badge>
+                        {!active.length && lastCancellation && <p className="mt-1 text-sm text-muted">Anulado el {dateLabel(lastCancellation.date)}</p>}
                       </td>
+                      {isAdmin && <td>{active.length > 0 && <button type="button" className="danger" disabled={pending}
+                        aria-label={`Anular pago de ${charge.name} de ${student.name}`}
+                        onClick={() => onConfirm({
+                          title: "Anular pago",
+                          description: `Se anulará el pago de ${charge.name} de ${student.name} por ${money(active.reduce((total, payment) => total + payment.amount, 0))}. El importe volverá al saldo pendiente.`,
+                          run: () => voidPayment(year.year, family.id, student.id, charge.conceptId, active.map(({ id }) => id)),
+                        }, "Pago anulado. El importe volvió al saldo pendiente.")}>Anular pago</button>}</td>}
                     </tr>
                   );
                 })}
@@ -387,9 +428,12 @@ function StudentCard({
           {!!charges.length && (
             <form
               className="toolbar mt-2 mb-0"
-              onSubmit={(event) => {
+              onSubmit={async (event) => {
                 event.preventDefault();
-                const response = pay(year.year, family.id, student.id, concept);
+                if (pending) return;
+                setPending(true);
+                const response = await pay(year.year, family.id, student.id, concept);
+                setPending(false);
                 setResult(response);
                 if (response.ok) {
                   const paidIds =
@@ -419,7 +463,7 @@ function StudentCard({
                   ))}
                 </select>
               </Field>
-              <button className="primary" type="submit" disabled={!concept}>
+              <button className="primary" type="submit" disabled={pending || !concept}>
                 {selectedAmount > 0
                   ? `Registrar pago (${money(selectedAmount)})`
                   : "Registrar pago"}
@@ -431,10 +475,13 @@ function StudentCard({
       {!enrollment && (
         <form
           className="toolbar mb-0"
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault();
+            if (pending) return;
             const id = String(new FormData(event.currentTarget).get("section"));
-            setResult(enroll(year.year, family.id, student.id, id));
+            setPending(true);
+            setResult(await enroll(year.year, family.id, student.id, id));
+            setPending(false);
           }}
         >
           <Field label="Sección y vacantes">
@@ -455,7 +502,7 @@ function StudentCard({
               })}
             </select>
           </Field>
-          <button className="primary" type="submit">
+          <button className="primary" type="submit" disabled={pending}>
             Confirmar matrícula {year.year}
           </button>
         </form>
@@ -472,16 +519,31 @@ function StudentCard({
 }
 
 function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
-  const payRaffle = useSchoolStore((state) => state.payRaffle);
+  const { payRaffle, voidRaffle, deleteFamily, account } = useSchoolStore();
+  const isAdmin = account?.role === "admin";
   const [editing, setEditing] = useState(false);
   const [visitPayments, setVisitPayments] = useState<string[]>([]);
-  const [rafflePaidInVisit, setRafflePaidInVisit] = useState(false);
+  const [rafflePaidInVisit, setRafflePaidInVisit] = useState<string>();
   const [raffleResult, setRaffleResult] = useState<Result | null>(null);
+  const [payingRaffle, setPayingRaffle] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [feedback, setFeedback] = useState("");
+  const raffle = family.raffle;
+  const lastCancelledRaffle = family.cancelledRaffles?.at(-1);
+
+  function confirmAction(action: Confirmation, successMessage: string) {
+    setFeedback("");
+    setConfirmation({ ...action, async run() {
+      const result = await action.run();
+      if (result.ok) setFeedback(successMessage);
+      return result;
+    } });
+  }
   if (editing)
     return (
       <>
         <Page
-          title="Matricula familiar"
+          title="Matrícula familiar"
           description={"Año escolar " + year.year}
         />
         <FamilyForm
@@ -496,7 +558,7 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
     ...family.students.flatMap(
       (student) =>
         student.enrollment?.payments
-          .filter(({ id }) => visitPayments.includes(id))
+          .filter(({ id, cancellation }) => !cancellation && visitPayments.includes(id))
           .map((payment) => ({
             ...payment,
             student: student.name,
@@ -506,13 +568,13 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
               )?.name ?? payment.conceptId,
           })) ?? [],
     ),
-    ...(rafflePaidInVisit && family.raffle
+    ...(raffle && rafflePaidInVisit === raffle.date
       ? [
           {
             id: "raffle-" + family.id,
             conceptId: "raffle",
-            amount: family.raffle.amount,
-            date: family.raffle.date,
+            amount: raffle.amount,
+            date: raffle.date,
             student: "Familiar",
             label: "Rifa familiar",
           },
@@ -522,7 +584,7 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
   return (
     <>
       <Page
-        title="Matricula familiar"
+        title="Matrícula familiar"
         description={"Padrón " + family.padron + " · Año escolar " + year.year}
         actions={
           <a className="secondary" href={href("registro-familiar")}>
@@ -530,6 +592,8 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
           </a>
         }
       />
+      {feedback && <div className="mb-4"><Notice>{feedback}</Notice></div>}
+      {confirmation && <ConfirmAction action={confirmation} close={() => setConfirmation(null)} />}
       <Panel title="Apoderado">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -540,12 +604,22 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
             </p>
             <p className="text-sm text-muted">{family.guardian.address}</p>
           </div>
-          <button className="secondary" onClick={() => setEditing(true)}>
-            Editar ficha
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button className="secondary" onClick={() => setEditing(true)}>Editar ficha</button>
+            {isAdmin && <button type="button" className="danger" onClick={() => confirmAction({
+              title: "Eliminar familia",
+              description: `Se eliminará la ficha de ${family.guardian.name} (padrón ${family.padron}) de ${year.year}, junto con sus alumnos, matrículas y pagos de ese año.`,
+              async run() {
+                const result = await deleteFamily(year.year, family.id);
+                if (result.ok) navigate("registro-familiar");
+                return result;
+              },
+            }, "Familia eliminada.")}>Eliminar familia</button>}
+          </div>
         </div>
       </Panel>
       <Panel title="Alumnos, matrículas y pagos">
+        {!family.students.length && <p className="text-muted">Esta ficha no tiene alumnos registrados.</p>}
         {family.students.map((student) => (
           <StudentCard
             key={student.id}
@@ -553,37 +627,50 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
             year={year}
             family={family}
             onPay={(ids) => setVisitPayments((current) => [...current, ...ids])}
+            onConfirm={confirmAction}
           />
         ))}
       </Panel>
       <Panel title="Rifa familiar">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <Badge tone={family.raffle ? "good" : "warn"}>
-              {family.raffle ? "Pagado" : "Pendiente"}
+            <Badge tone={raffle ? "good" : "warn"}>
+              {raffle ? "Pagado" : "Pendiente"}
             </Badge>
-            {family.raffle ? (
+            {raffle ? (
               <span className="text-sm text-muted">
-                {money(family.raffle.amount)} · {dateLabel(family.raffle.date)}
+                {money(raffle.amount)} · {dateLabel(raffle.date)}
               </span>
             ) : (
               <span className="text-sm text-muted">
                 Importe: {money(year.raffleAmount)}
               </span>
             )}
+            {!raffle && lastCancelledRaffle && <span className="text-sm text-muted">Anulado el {dateLabel(lastCancelledRaffle.cancellation.date)}</span>}
           </div>
-          {!family.raffle && (
+          {raffle && isAdmin && <button type="button" className="danger" onClick={() => {
+            setRaffleResult(null);
+            confirmAction({
+              title: "Anular pago de rifa",
+              description: `Se anulará el pago de rifa de ${family.guardian.name} por ${money(raffle.amount)}. La rifa quedará pendiente.`,
+              run: () => voidRaffle(year.year, family.id, raffle.date),
+            }, "Pago de rifa anulado.");
+          }}>Anular pago de rifa</button>}
+          {!raffle && (
             <button
               type="button"
               className="primary"
-              onClick={() => {
-                const response = payRaffle(
+              disabled={payingRaffle}
+              onClick={async () => {
+                setPayingRaffle(true);
+                const response = await payRaffle(
                   year.year,
                   family.id,
                   year.raffleAmount,
                 );
+                setPayingRaffle(false);
                 setRaffleResult(response);
-                if (response.ok) setRafflePaidInVisit(true);
+                if (response.ok) setRafflePaidInVisit(response.id);
               }}
             >
               Registrar pago rifa
@@ -642,7 +729,7 @@ export function FamilyScreen({
   return (
     <>
       <Page
-        title="Matricula familiar"
+        title="Matrícula familiar"
         description={
           "Fichas familiares y matrículas correspondientes al año escolar " +
           year.year +
