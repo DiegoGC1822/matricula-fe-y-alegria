@@ -4,6 +4,7 @@ import { dateLabel, familyMembers, matchesFamily, money, normalize, occupancy, r
 import { downloadReport, enrollmentReport, type ReportMode } from '../export';
 import { levels } from '../mock';
 import { href } from '../navigation';
+import { useNotify } from '../notifications';
 import { useSchoolStore } from '../store';
 import type { SchoolData, SchoolYear } from '../types';
 import { Badge, DataTable, Field, Notice, Page, Panel } from '../ui';
@@ -150,10 +151,11 @@ export function VacanciesScreen({ year }: { year: SchoolYear }) {
 
 export function RaffleScreen({ year }: { year: SchoolYear }) {
   const pay = useSchoolStore((state) => state.payRaffle);
+  const notify = useNotify();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [selected, setSelected] = useState('');
-  const [message, setMessage] = useState<{ value: string; error: boolean }>();
+  const [error, setError] = useState('');
   const family = year.families.find(({ id }) => id === selected);
   const visible = year.families.filter((item) => matchesFamily(item, query) && (!status || Boolean(item.raffle) === (status === 'paid')));
   return <>
@@ -162,13 +164,14 @@ export function RaffleScreen({ year }: { year: SchoolYear }) {
       <Field label="Estado"><select value={status} onChange={(e) => setStatus(e.target.value)}>
         <option value="">Todas</option><option value="paid">Pagadas</option><option value="pending">Pendientes</option>
       </select></Field></div>
-    {message && <div className="mb-4"><Notice error={message.error}>{message.value}</Notice></div>}
+    {error && <div className="mb-4"><Notice error>{error}</Notice></div>}
     {family && !family.raffle && <Panel title="Confirmar pago de rifa">
       <p className="mb-3">{family.guardian.name} · Padrón {family.padron} · {year.year} · {money(year.raffleAmount)}</p>
       <div className="flex flex-wrap gap-2">
         <button className="primary" onClick={async () => {
           const result = await pay(year.year, family.id, year.raffleAmount);
-          setMessage(result.ok ? { value: 'Pago de rifa guardado.', error: false } : { value: result.message, error: true });
+          if (result.ok) notify('Pago de rifa guardado.');
+          else setError(result.message);
           setSelected('');
         }}>Confirmar pago</button><button className="secondary" onClick={() => setSelected('')}>Cancelar</button>
       </div>
@@ -177,7 +180,7 @@ export function RaffleScreen({ year }: { year: SchoolYear }) {
       <tr key={item.id}><td>{item.guardian.name}</td><td>{item.padron}</td><td>{item.students.length}</td>
         <td><Badge tone={item.raffle ? 'good' : 'warn'}>{item.raffle ? 'Pagado' : 'Pendiente'}</Badge></td>
         <td>{item.raffle ? dateLabel(item.raffle.date) + ' · ' + money(item.raffle.amount)
-          : <button className="secondary" onClick={() => { setSelected(item.id); setMessage(undefined); }}>Registrar pago</button>}</td>
+          : <button className="secondary" onClick={() => { setSelected(item.id); setError(''); }}>Registrar pago</button>}</td>
       </tr>)}</DataTable> : <Notice>No hay familias que coincidan con la búsqueda.</Notice>}
   </>;
 }

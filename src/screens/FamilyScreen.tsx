@@ -11,6 +11,7 @@ import {
   remaining,
 } from "../domain";
 import { href, navigate } from "../navigation";
+import { useNotify, type NotificationTone } from "../notifications";
 import { useSchoolStore } from "../store";
 import type {
   Family,
@@ -46,6 +47,7 @@ function FamilyForm({
   cancel: () => void;
 }) {
   const saveFamily = useSchoolStore((state) => state.saveFamily);
+  const notify = useNotify();
   const [draft, setDraft] = useState(initial);
   const [result, setResult] = useState<Result | null>(null);
   const [pending, setPending] = useState(false);
@@ -57,8 +59,15 @@ function FamilyForm({
     setPending(false);
     setResult(response);
     if (response.ok) {
-      if (familyId) cancel();
-      else navigate("registro-familiar", response.id);
+      if (familyId) {
+        notify("Ficha familiar actualizada.", "info");
+        cancel();
+      } else {
+        notify(draft.recoveredFrom
+          ? `Familia recuperada de ${draft.recoveredFrom.year} y registrada en ${year}.`
+          : `Familia registrada en ${year}.`);
+        navigate("registro-familiar", response.id);
+      }
     }
   }
   return (
@@ -344,9 +353,10 @@ function StudentCard({
   year: SchoolYear;
   family: Family;
   onPay: (ids: string[]) => void;
-  onConfirm: (action: Confirmation, successMessage: string) => void;
+  onConfirm: (action: Confirmation, message: string, tone: NotificationTone) => void;
 }) {
   const { enroll, pay, voidPayment, deleteStudent, account } = useSchoolStore();
+  const notify = useNotify();
   const isAdmin = account?.role === "admin";
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
@@ -380,7 +390,7 @@ function StudentCard({
             title: "Eliminar alumno",
             description: `Se eliminará a ${student.name} de la ficha de ${year.year}, junto con su matrícula y sus pagos de ese año.`,
             run: () => deleteStudent(year.year, family.id, student.id),
-          }, "Alumno eliminado de la ficha.")}>Eliminar alumno</button>}
+          }, "Alumno eliminado de la ficha.", "destructive")}>Eliminar alumno</button>}
         </div>
       </div>
       {section && enrollment && (
@@ -418,7 +428,7 @@ function StudentCard({
                           title: "Anular pago",
                           description: `Se anulará el pago de ${charge.name} de ${student.name} por ${money(active.reduce((total, payment) => total + payment.amount, 0))}. El importe volverá al saldo pendiente.`,
                           run: () => voidPayment(year.year, family.id, student.id, charge.conceptId, active.map(({ id }) => id)),
-                        }, "Pago anulado. El importe volvió al saldo pendiente.")}>Anular pago</button>}</td>}
+                        }, "Pago anulado. El importe volvió al saldo pendiente.", "warning")}>Anular pago</button>}</td>}
                     </tr>
                   );
                 })}
@@ -436,6 +446,7 @@ function StudentCard({
                 setPending(false);
                 setResult(response);
                 if (response.ok) {
+                  notify("Pago registrado.");
                   const paidIds =
                     response.ids ?? (response.id ? [response.id] : []);
                   if (paidIds.length) onPay(paidIds);
@@ -480,8 +491,10 @@ function StudentCard({
             if (pending) return;
             const id = String(new FormData(event.currentTarget).get("section"));
             setPending(true);
-            setResult(await enroll(year.year, family.id, student.id, id));
+            const response = await enroll(year.year, family.id, student.id, id);
+            setResult(response);
             setPending(false);
+            if (response.ok) notify("Matrícula confirmada.");
           }}
         >
           <Field label="Sección y vacantes">
@@ -507,11 +520,9 @@ function StudentCard({
           </button>
         </form>
       )}
-      {result && (
+      {result && !result.ok && (
         <div className="mt-3">
-          <Notice error={!result.ok}>
-            {result.ok ? "Registro guardado." : result.message}
-          </Notice>
+          <Notice error>{result.message}</Notice>
         </div>
       )}
     </article>
@@ -520,6 +531,7 @@ function StudentCard({
 
 function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
   const { payRaffle, voidRaffle, deleteFamily, account } = useSchoolStore();
+  const notify = useNotify();
   const isAdmin = account?.role === "admin";
   const [editing, setEditing] = useState(false);
   const [visitPayments, setVisitPayments] = useState<string[]>([]);
@@ -527,15 +539,13 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
   const [raffleResult, setRaffleResult] = useState<Result | null>(null);
   const [payingRaffle, setPayingRaffle] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [feedback, setFeedback] = useState("");
   const raffle = family.raffle;
   const lastCancelledRaffle = family.cancelledRaffles?.at(-1);
 
-  function confirmAction(action: Confirmation, successMessage: string) {
-    setFeedback("");
+  function confirmAction(action: Confirmation, message: string, tone: NotificationTone) {
     setConfirmation({ ...action, async run() {
       const result = await action.run();
-      if (result.ok) setFeedback(successMessage);
+      if (result.ok) notify(message, tone);
       return result;
     } });
   }
@@ -592,7 +602,6 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
           </a>
         }
       />
-      {feedback && <div className="mb-4"><Notice>{feedback}</Notice></div>}
       {confirmation && <ConfirmAction action={confirmation} close={() => setConfirmation(null)} />}
       <Panel title="Apoderado">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -614,7 +623,7 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
                 if (result.ok) navigate("registro-familiar");
                 return result;
               },
-            }, "Familia eliminada.")}>Eliminar familia</button>}
+            }, `Familia eliminada del registro de ${year.year}.`, "destructive")}>Eliminar familia</button>}
           </div>
         </div>
       </Panel>
@@ -654,7 +663,7 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
               title: "Anular pago de rifa",
               description: `Se anulará el pago de rifa de ${family.guardian.name} por ${money(raffle.amount)}. La rifa quedará pendiente.`,
               run: () => voidRaffle(year.year, family.id, raffle.date),
-            }, "Pago de rifa anulado.");
+            }, "Pago de rifa anulado.", "warning");
           }}>Anular pago de rifa</button>}
           {!raffle && (
             <button
@@ -670,20 +679,19 @@ function FamilyDetail({ year, family }: { year: SchoolYear; family: Family }) {
                 );
                 setPayingRaffle(false);
                 setRaffleResult(response);
-                if (response.ok) setRafflePaidInVisit(response.id);
+                if (response.ok) {
+                  setRafflePaidInVisit(response.id);
+                  notify("Pago de rifa guardado.");
+                }
               }}
             >
               Registrar pago rifa
             </button>
           )}
         </div>
-        {raffleResult && (
+        {raffleResult && !raffleResult.ok && (
           <div className="mt-3">
-            <Notice error={!raffleResult.ok}>
-              {raffleResult.ok
-                ? "Pago de rifa guardado."
-                : raffleResult.message}
-            </Notice>
+            <Notice error>{raffleResult.message}</Notice>
           </div>
         )}
       </Panel>

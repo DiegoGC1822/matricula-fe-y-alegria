@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 test('el reporte familiar exporta solo al alumno que coincide con la sección', async (t) => {
   const vite = await createServer({
     configFile: false, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] },
-    server: { middlewareMode: true, hmr: false },
+    server: { middlewareMode: true, ws: false },
   });
   t.after(() => vite.close());
   const { createMockData } = await vite.ssrLoadModule('/src/mock.ts');

@@ -137,11 +137,3 @@ export type SchoolCommands = AccountCommands & {
   saveConcept: [year: Year, concept: FeeConcept];
   setRaffleAmount: [year: Year, amount: number];
 };
-
-export interface SchoolSnapshot {
-  account: Account;
-  accounts: AccountListing[];
-  data: SchoolData;
-  canImport: boolean;
-  revision: number;
-}

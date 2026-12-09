@@ -1,5 +1,5 @@
-import { levels } from '../src/mock';
-import type { Level, SchoolData } from '../src/types';
+import { levels } from './mock';
+import type { Level, SchoolData } from './types';
 
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): value is RecordValue => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -33,8 +33,18 @@ function validYear(item: RecordValue) {
       && (family.raffle === null || (record(family.raffle) && datedAmount(family.raffle))));
 }
 
-export function isLegacySchoolData(data: unknown): data is SchoolData {
+export function isSchoolData(data: unknown): data is SchoolData {
   if (!record(data)) return false;
   const years = Object.entries(data);
   return years.length > 0 && years.every(([year, item]) => /^\d{4}$/.test(year) && record(item) && item.year === Number(year) && validYear(item));
+}
+
+export function readSchoolBackup(contents: string): SchoolData | null {
+  try {
+    const parsed = JSON.parse(contents);
+    const data = parsed?.state?.data ?? parsed?.data ?? parsed;
+    return isSchoolData(data) ? data : null;
+  } catch {
+    return null;
+  }
 }

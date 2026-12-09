@@ -2,19 +2,21 @@ import { useState } from 'react';
 import { Plus, RotateCcw } from 'lucide-react';
 import { money, occupancy } from '../domain';
 import { levels } from '../mock';
-import { readLocalSchoolData, useSchoolStore } from '../store';
+import { useNotify } from '../notifications';
+import { useSchoolStore } from '../store';
 import { roleLabels, type FeeConcept, type Level, type Result, type Role, type SchoolYear, type Section } from '../types';
 import { ConfirmAction, DataTable, Field, Notice, Page, Panel, type Confirmation } from '../ui';
 
 const blankSection: Section = { id: '', level: 'Inicial', grade: '', name: '', capacity: 0 };
 const blankConcept: FeeConcept = { id: '', name: '', amount: 0, levels: [...levels] };
 
-function Feedback({ result }: { result: Result | null }) {
-  return result && <div className="mb-4"><Notice error={!result.ok}>{result.ok ? 'Cambios guardados.' : result.message}</Notice></div>;
+function FormError({ result }: { result: Result | null }) {
+  return result && !result.ok && <div className="mb-4"><Notice error>{result.message}</Notice></div>;
 }
 
 function Years() {
   const { data, activeYear, addYear, selectYear } = useSchoolStore();
+  const notify = useNotify();
   const [result, setResult] = useState<Result | null>(null);
   const [pending, setPending] = useState(false);
   return <Panel title="Años escolares">
@@ -26,13 +28,16 @@ function Years() {
       setPending(true);
       const response = await addYear(year);
       setPending(false);
-      if (response.ok) selectYear(year);
-      else setResult(response);
+      setResult(response);
+      if (response.ok) {
+        notify(`Año escolar ${year} añadido.`);
+        selectYear(year);
+      }
     }}>
       <Field label="Nuevo año"><input name="year" placeholder="Ej. 2028" type="number" min="2000" max="9999" required /></Field>
       <button type="submit" className="primary" disabled={pending}><Plus size={16} /> Añadir año</button>
     </form>
-    <Feedback result={result} />
+    <FormError result={result} />
     <ul className="divide-y divide-line">{Object.values(data).sort((a, b) => b.year - a.year).map((item) =>
       <li key={item.year} className="flex items-center justify-between gap-3 py-3">
         <span>{item.year} · {item.sections.length} secciones</span>
@@ -44,6 +49,7 @@ function Years() {
 
 function Sections({ year }: { year: SchoolYear }) {
   const save = useSchoolStore((state) => state.saveSection);
+  const notify = useNotify();
   const [draft, setDraft] = useState<Section | null>(null);
   const [capacity, setCapacity] = useState('');
   const [result, setResult] = useState<Result | null>(null);
@@ -52,7 +58,7 @@ function Sections({ year }: { year: SchoolYear }) {
     setDraft({ ...item }); setCapacity(item.id ? String(item.capacity) : ''); setResult(null);
   }
   return <Panel title={'Grados y secciones · ' + year.year}>
-    <Feedback result={result} />
+    <FormError result={result} />
     {draft ? <form className="stack mb-4" onSubmit={async (event) => {
       event.preventDefault();
       if (pending) return;
@@ -60,7 +66,10 @@ function Sections({ year }: { year: SchoolYear }) {
       const response = await save(year.year, { ...draft, capacity: Number(capacity) });
       setPending(false);
       setResult(response);
-      if (response.ok) setDraft(null);
+      if (response.ok) {
+        notify(draft.id ? 'Sección actualizada.' : 'Sección añadida.', draft.id ? 'info' : 'success');
+        setDraft(null);
+      }
     }}>
       <div className="form-grid">
         <Field label="Nivel"><select value={draft.level} onChange={(e) => setDraft({ ...draft, level: e.target.value as Level })}>
@@ -81,6 +90,7 @@ function Sections({ year }: { year: SchoolYear }) {
 
 function Concepts({ year }: { year: SchoolYear }) {
   const { saveConcept, setRaffleAmount } = useSchoolStore();
+  const notify = useNotify();
   const [draft, setDraft] = useState<FeeConcept | null>(null);
   const [amount, setAmount] = useState('');
   const [result, setResult] = useState<Result | null>(null);
@@ -91,7 +101,7 @@ function Concepts({ year }: { year: SchoolYear }) {
   }
   return <>
     <Panel title={'Conceptos de pago · ' + year.year}>
-      <Feedback result={result} />
+      <FormError result={result} />
       {draft ? <form className="stack mb-4" onSubmit={async (event) => {
         event.preventDefault();
         if (pending) return;
@@ -99,7 +109,10 @@ function Concepts({ year }: { year: SchoolYear }) {
         const response = await saveConcept(year.year, { ...draft, amount: Math.round(Number(amount) * 100) });
         setPending(false);
         setResult(response);
-        if (response.ok) setDraft(null);
+        if (response.ok) {
+          notify(draft.id ? 'Concepto actualizado.' : 'Concepto añadido.', draft.id ? 'info' : 'success');
+          setDraft(null);
+        }
       }}>
         <div className="form-grid">
           <Field label="Concepto"><input required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
@@ -124,25 +137,27 @@ function Concepts({ year }: { year: SchoolYear }) {
         if (pending) return;
         const value = Number(new FormData(event.currentTarget).get('amount'));
         setPending(true);
-        setRaffleResult(await setRaffleAmount(year.year, Math.round(value * 100)));
+        const response = await setRaffleAmount(year.year, Math.round(value * 100));
+        setRaffleResult(response);
         setPending(false);
+        if (response.ok) notify('Importe de rifa actualizado.', 'info');
       }}>
         <Field label="Importe por familia (S/)"><input name="amount" required type="number" min="0.01" step="0.01" defaultValue={(year.raffleAmount / 100).toFixed(2)} /></Field>
         <button className="primary" type="submit" disabled={pending}>Guardar importe</button>
       </form>
-      {raffleResult && <div className="mt-3"><Feedback result={raffleResult} /></div>}
+      {raffleResult && !raffleResult.ok && <div className="mt-3"><FormError result={raffleResult} /></div>}
     </Panel>
   </>;
 }
 
 function Accounts() {
   const { account, accounts, createAccount, updateAccount, deleteAccount, revealPassword } = useSchoolStore();
+  const notify = useNotify();
   const [editingId, setEditingId] = useState<string>();
   const [shown, setShown] = useState<{ id: string; password: string }>();
   const [revealingId, setRevealingId] = useState<string>();
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [result, setResult] = useState<Result | null>(null);
-  const [feedback, setFeedback] = useState('');
   const [pending, setPending] = useState(false);
   const editing = accounts.find(({ id }) => id === editingId);
 
@@ -161,7 +176,7 @@ function Accounts() {
       setPending(false);
       setResult(response);
       if (response.ok) {
-        setFeedback(editing ? 'Cuenta actualizada.' : 'Cuenta creada.');
+        notify(editing ? 'Cuenta actualizada.' : 'Cuenta creada.', editing ? 'info' : 'success');
         form.reset();
         setEditingId(undefined);
       }
@@ -183,8 +198,7 @@ function Accounts() {
         }}>Cancelar edición</button>}
       </div>
     </form>
-    {result && !result.ok ? <div className="mb-4"><Notice error>{result.message}</Notice></div>
-      : feedback && <div className="mb-4"><Notice>{feedback}</Notice></div>}
+    <FormError result={result} />
     <DataTable headers={['Usuario', 'Rol', 'Contraseña', 'Acciones']}>
       {accounts.map((item) => <tr key={item.id}>
         <td>{item.username}{item.id === account?.id && <span className="text-muted"> (tu cuenta)</span>}</td>
@@ -208,17 +222,16 @@ function Accounts() {
         </td>
         <td><div className="flex flex-wrap gap-2">
           <button className="secondary" type="button" disabled={pending || Boolean(revealingId)} onClick={() => {
-            setEditingId(item.id); setShown(undefined); setResult(null); setFeedback('');
+            setEditingId(item.id); setShown(undefined); setResult(null);
           }}>Editar</button>
           {item.id !== account?.id && <button className="danger" type="button" disabled={pending || Boolean(revealingId)} onClick={() => {
             setShown(undefined);
             setResult(null);
-            setFeedback('');
             setConfirmation({
               title: 'Eliminar cuenta', description: `Se eliminará la cuenta ${item.username} y se cerrarán sus sesiones activas.`,
               async run() {
                 const response = await deleteAccount(item.id);
-                if (response.ok) setFeedback('Cuenta eliminada.');
+                if (response.ok) notify(`Cuenta ${item.username} eliminada.`, 'destructive');
                 return response;
               },
             });
@@ -232,14 +245,12 @@ function Accounts() {
 const tabs = ['Años escolares', 'Grados y secciones', 'Conceptos de pago', 'Cuentas'] as const;
 
 export function SettingsScreen({ year }: { year: SchoolYear }) {
-  const { restoreMock, canImport, importSchoolData } = useSchoolStore();
+  const restoreMock = useSchoolStore((state) => state.restoreMock);
+  const notify = useNotify();
   const [tab, setTab] = useState<(typeof tabs)[number]>('Años escolares');
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [feedback, setFeedback] = useState('');
-  const localData = canImport ? readLocalSchoolData() : null;
   return <>
     <Page title="Configuración" description={'Año escolar ' + year.year} />
-    {feedback && <div className="mb-4"><Notice>{feedback}</Notice></div>}
     {confirmation && <ConfirmAction action={confirmation} close={() => setConfirmation(null)} />}
     <nav aria-label="Apartados de configuración" className="mb-4 flex flex-wrap gap-2">
       {tabs.map((item) =>
@@ -249,25 +260,13 @@ export function SettingsScreen({ year }: { year: SchoolYear }) {
     {tab === 'Grados y secciones' && <Sections year={year} />}
     {tab === 'Conceptos de pago' && <Concepts year={year} />}
     {tab === 'Cuentas' && <Accounts />}
-    {tab === 'Años escolares' && localData && <Panel title="Datos del navegador anterior">
-      <p className="mb-3 text-muted">Importa las fichas, los pagos y la configuración guardados en este navegador antes del primer cambio de datos escolares en el servidor.</p>
-      <button type="button" className="secondary" onClick={() => setConfirmation({
-        title: 'Importar datos del navegador',
-        description: 'Los datos guardados en este navegador reemplazarán los datos escolares iniciales del servidor.',
-        async run() {
-          const result = await importSchoolData(localData);
-          if (result.ok) setFeedback('Datos del navegador importados.');
-          return result;
-        },
-      })}>Importar datos del navegador</button>
-    </Panel>}
     {tab === 'Años escolares' && <Panel title="Datos de demostración">
       <p className="mb-3 text-muted">Recupera los datos originales de 2025, 2026 y 2027.</p>
       <button type="button" className="secondary" onClick={() => setConfirmation({
-        title: 'Restaurar datos iniciales', description: 'Se reemplazarán todas las fichas, matrículas, pagos y configuraciones escolares del servidor.',
+        title: 'Restaurar datos iniciales', description: 'Se reemplazarán las fichas, matrículas, pagos y configuraciones escolares guardados en este navegador.',
         async run() {
           const result = await restoreMock();
-          if (result.ok) setFeedback('Datos de demostración restaurados.');
+          if (result.ok) notify('Datos de demostración restaurados.', 'info');
           return result;
         },
       })}><RotateCcw size={16} /> Restaurar datos iniciales</button>

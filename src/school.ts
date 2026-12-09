@@ -1,16 +1,16 @@
-import { randomUUID } from 'node:crypto';
-import { latestYear, normalize, occupancy, padronKey, recoveryConflict, remaining, studentConflict } from '../src/domain';
-import { createMockData, levels } from '../src/mock';
-import type { Account, AccountCommands, Family, Result, SchoolCommands, SchoolData, SchoolYear } from '../src/types';
+import { latestYear, normalize, occupancy, padronKey, recoveryConflict, remaining, studentConflict } from './domain';
+import { createMockData, levels } from './mock';
+import type { Account, AccountCommands, Family, Result, SchoolCommands, SchoolData, SchoolYear } from './types';
 
 export const success: Result = { ok: true };
 export const fail = (message: string): Result => ({ ok: false, message });
 const now = () => new Date().toISOString();
+const randomUUID = () => crypto.randomUUID();
 const validCents = (amount: number) => Number.isSafeInteger(amount) && amount > 0;
 const validDni = (dni: string) => /^\d{8}$/.test(dni);
 
-type CommandName = Exclude<keyof SchoolCommands, keyof AccountCommands | 'importSchoolData'>;
-type Actions = { [K in CommandName]: (...args: SchoolCommands[K]) => Result };
+export type SchoolActionName = Exclude<keyof SchoolCommands, keyof AccountCommands | 'importSchoolData'>;
+type Actions = { [K in SchoolActionName]: (...args: SchoolCommands[K]) => Result };
 
 export function schoolActions(account: Account, initial: SchoolData) {
   let data = initial;

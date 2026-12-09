@@ -1,6 +1,6 @@
-import { normalize, padronKey } from '../src/domain';
-import { createMockData, createRatificationFamilies } from '../src/mock';
-import type { SchoolData } from '../src/types';
+import { normalize, padronKey } from './domain';
+import { createMockData, createRatificationFamilies } from './mock';
+import type { SchoolData } from './types';
 
 const identity = ({ dni, name }: { dni: string; name: string }) => `${dni}/${normalize(name)}`;
 

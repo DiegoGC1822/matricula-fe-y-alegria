@@ -137,14 +137,16 @@ function Shell({ screen, account, children }: { screen: Screen; account: Account
 }
 
 export default function App() {
-  const { account, activeYear, data, loading, refresh } = useSchoolStore();
+  const { account, activeYear, data, refresh } = useSchoolStore();
   const { screen: requested, id } = useRoute();
   useEffect(() => {
-    void refresh();
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('storage', refresh);
+    };
   }, [refresh]);
-  if (loading) return <main className="grid min-h-screen place-items-center"><p role="status">Cargando matrícula…</p></main>;
   if (!account) return <Login />;
   const allowed = canAccessScreen(requested, account.role);
   const screen = allowed ? requested : 'inicio';
